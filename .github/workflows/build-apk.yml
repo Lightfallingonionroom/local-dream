@@ -124,9 +124,15 @@ jobs:
 
       - name: Build native backend
         working-directory: app/src/main/cpp
+        env:
+          # tokenizers-cpp 的 Rust 代码用 (*handle).field.len() 这种写法，
+          # 新版 rustc 把 dangerous_implicit_autorefs 从 warning 升为 deny。
+          # 上游源码不改，只在 lint 层放行。
+          RUSTFLAGS: "-A dangerous_implicit_autorefs"
         run: |
           set -euo pipefail
           echo "QNN_SDK_ROOT=$QNN_SDK_ROOT"
+          echo "RUSTFLAGS=$RUSTFLAGS"
           # 前置断言：错误要早报，不能等 800 个编译单元之后
           test -d "$QNN_SDK_ROOT/examples/QNN/SampleApp/SampleApp" || { echo "FATAL: QNN SampleApp 缺失"; exit 1; }
           test -f "$QNN_SDK_ROOT/lib/aarch64-android/libQnnHtp.so" || { echo "FATAL: libQnnHtp.so 缺失"; exit 1; }
