@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xumeng.jian.data.CharacterStore
+import com.xumeng.jian.data.GenerationPreferences
 import com.xumeng.jian.data.CharacterTools
 import com.xumeng.jian.data.ChatMessage
 import com.xumeng.jian.data.ChatRole
@@ -13,8 +14,11 @@ import com.xumeng.jian.data.LlmClient
 import com.xumeng.jian.service.LlmRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 聊天页状态。
@@ -60,6 +64,15 @@ class ChatState(
     var lastToolHint by mutableStateOf<String?>(null)
         private set
 
+    /** 是否开启思考链。由设置页控制，持久化在 DataStore。 */
+    var enableThinking by mutableStateOf(false)
+        private set
+
+    /** 从 DataStore 读一次当前设置。页面进入时调。 */
+    suspend fun loadSettings(context: Context) {
+        enableThinking = GenerationPreferences(context).getLlmThinking()
+    }
+
     private var streamJob: Job? = null
     private var nextId = 1L
 
@@ -94,10 +107,6 @@ class ChatState(
 
     private fun startReply(context: Context) {
         appContext = context.applicationContext
-        if (!LlmRuntime.isServerAlive()) {
-            errorText = "本地模型服务未启动。请先在模型列表里选一个 LLM。"
-            return
-        }
 
         errorText = null
         thinkingText = null
@@ -116,10 +125,21 @@ class ChatState(
             val builder = StringBuilder()
             val think = StringBuilder()
 
+            // llama-server 加载一个 4B GGUF 要几十秒。用户点完模型立刻就进到这里，
+            // 所以必须先等它活过来，不能直接把「服务未启动」摔在脸上。
+            if (!awaitServerAlive()) {
+                errorText = "本地模型服务没起来。回模型列表重新点一次该模型，" +
+                    "或看日志确认 llama-server 是否解压成功。"
+                updatePlaceholder(placeholder.id, "（模型未就绪）", streaming = false)
+                isStreaming = false
+                return@launch
+            }
+
             try {
                 LlmClient.streamChat(
                     port = LlmRuntime.PORT,
                     messages = wire,
+                    enableThinking = enableThinking,
                 ).collect { delta ->
                     when (delta) {
                         is LlmClient.Delta.Content -> {
@@ -176,6 +196,31 @@ class ChatState(
                 }
             }
         }
+    }
+
+    /**
+     * 轮询 /health 直到服务可用。首次启动会解压运行时 + 加载权重，
+     * 给足 120 秒。已就绪时第一次探测就返回，不额外拖延。
+     */
+    private suspend fun awaitServerAlive(): Boolean {
+        if (LlmRuntime.isServerAlive()) return true
+
+        // 有模型路径但进程没跑：主动拉一次。
+        // 解压运行时是几十 MB 的磁盘拷贝，必须在 IO 线程做，不能阻塞主线程。
+        val ctx = appContext
+        val serving = LlmRuntime.servingModel()
+        if (ctx != null && serving != null) {
+            withContext(Dispatchers.IO) {
+                LlmRuntime.startServer(ctx, serving)
+            }
+        }
+
+        val deadline = System.currentTimeMillis() + 120_000L
+        while (System.currentTimeMillis() < deadline) {
+            if (LlmRuntime.isServerAlive()) return true
+            delay(700L)
+        }
+        return LlmRuntime.isServerAlive()
     }
 
     private fun updatePlaceholder(id: Long, text: String, streaming: Boolean) {

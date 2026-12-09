@@ -81,6 +81,8 @@ import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
 import androidx.navigation.NavController
 import com.xumeng.jian.R
+import com.xumeng.jian.service.BootReceiver
+import com.xumeng.jian.service.KeepAliveService
 import com.xumeng.jian.data.*
 import com.xumeng.jian.data.DarkModePreference
 import com.xumeng.jian.navigation.Screen
@@ -1137,7 +1139,30 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                         showDownloadConfirm = model
                                     } else if (model.isLlm) {
                                         // LLM 不走生图页，直接进聊天。
+                                        // 进聊天前先把 llama-server 拉起来：进程只能服务
+                                        // 一个 GGUF，所以这里必须把具体文件路径传下去，
+                                        // 光置 shouldAutoStart 不会启动任何东西。
                                         LlmRuntime.shouldAutoStart = true
+                                        val llmPath = model.llmFile
+                                        if (llmPath.isNotEmpty() &&
+                                            LlmRuntime.servingModel() != llmPath
+                                        ) {
+                                            scope.launch(Dispatchers.IO) {
+                                                val ok = LlmRuntime.startServer(
+                                                    context = context,
+                                                    modelPath = llmPath,
+                                                    contextSize = model.llmContextLength
+                                                        .takeIf { it in 2048..32768 } ?: 8192,
+                                                )
+                                                if (!ok) {
+                                                    withContext(Dispatchers.Main) {
+                                                        snackbarHostState.showSnackbar(
+                                                            "本地模型启动失败，看日志确认运行时是否解压成功",
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                         navController.navigate(Screen.Chat.createRoute(model.name))
                                     } else {
                                         navController.navigate(Screen.ModelRun.createRoute(model.id))
@@ -1466,6 +1491,10 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                         preferences.getBoolean("listen_on_all_addresses", false),
                                     )
                                 }
+                                // LLM 思考链总开关：持久化在 DataStore，聊天页读取它
+                                val llmThinkingState by generationPreferences
+                                    .observeLlmThinking()
+                                    .collectAsState(initial = false)
                                 var enableTagAutocomplete by remember {
                                     mutableStateOf(
                                         preferences.getBoolean("enable_tag_autocomplete", true)
@@ -1823,6 +1852,39 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                         listenOnAllAddresses = it
                                         preferences.edit {
                                             putBoolean("listen_on_all_addresses", it)
+                                        }
+                                    },
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                                var keepAliveWanted by remember {
+                                    mutableStateOf(BootReceiver.isWanted(context))
+                                }
+                                SwitchSettingRow(
+                                    title = stringResource(R.string.keepalive_toggle),
+                                    description = stringResource(R.string.keepalive_permission_needed),
+                                    checked = keepAliveWanted,
+                                    onCheckedChange = { wanted ->
+                                        keepAliveWanted = wanted
+                                        BootReceiver.setWanted(context, wanted)
+                                        if (wanted) {
+                                            KeepAliveService.start(context)
+                                        } else {
+                                            KeepAliveService.stop(context)
+                                        }
+                                    },
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                                SwitchSettingRow(
+                                    title = stringResource(R.string.llm_thinking_toggle),
+                                    description = stringResource(R.string.llm_thinking_hint),
+                                    checked = llmThinkingState,
+                                    onCheckedChange = { enabled ->
+                                        scope.launch {
+                                            generationPreferences.saveLlmThinking(enabled)
                                         }
                                     },
                                 )

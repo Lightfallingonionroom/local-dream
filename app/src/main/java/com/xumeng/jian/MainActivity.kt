@@ -25,6 +25,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xumeng.jian.data.MigrationState
 import com.xumeng.jian.navigation.Screen
+import com.xumeng.jian.service.BootReceiver
+import com.xumeng.jian.service.KeepAliveService
 import com.xumeng.jian.ui.screens.HistoryScreen
 import com.xumeng.jian.ui.screens.MigrationScreen
 import com.xumeng.jian.ui.screens.ModelListScreen
@@ -126,6 +128,12 @@ class MainActivity : ComponentActivity() {
 
         checkStoragePermission()
         checkNotificationPermission()
+
+        // 保活服务：用户没手动关过就在启动时拉起。
+        // 拉起后由 KeepAliveService 自己持有前台通知 + 唤醒锁 + 1px 悬浮窗。
+        if (BootReceiver.isWanted(this)) {
+            KeepAliveService.start(this)
+        }
 
         val app = application as LocalDreamApplication
 

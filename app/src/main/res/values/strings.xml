@@ -544,4 +544,6 @@
     <string name="keepalive_text">Local model service stays ready</string>
     <string name="keepalive_toggle">Keep local backends alive</string>
     <string name="keepalive_permission_needed">Overlay and battery whitelist permissions raise survival odds</string>
+    <string name="llm_thinking_toggle">LLM reasoning</string>
+    <string name="llm_thinking_hint">On: the model writes a private reasoning draft before the reply, slower and context-hungry. Off: it writes the reply directly (recommended).</string>
 </resources>

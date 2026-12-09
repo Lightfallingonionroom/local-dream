@@ -67,7 +67,10 @@ object LlmClient {
         // 实测依据：Hauhau-4B 的思考链能到 2000+ token。若 max_tokens
         // 小于这个量，预算全被 reasoning 吃光，content 直接是空串
         // （实测 finish_reason=length, content 长度 0, reasoning 2343 字）。
-        maxTokens: Int = 3072,
+        maxTokens: Int = 1024,
+        // 是否允许模型先写思考链。默认 false —— 实测开启时 800 token
+        // 预算全被 2343 字的草稿吃光，正文直接为空。
+        enableThinking: Boolean = false,
     ): Flow<Delta> = callbackFlow {
         // 流式请求不能设读超时，否则长思考会被当成断流
         val client = Http.client.newBuilder()
@@ -80,6 +83,12 @@ object LlmClient {
             put("temperature", temperature)
             put("top_p", topP)
             put("max_tokens", maxTokens)
+            // 思考链开关透传给 chat template。
+            // 实测（Hauhau-4B Q4_K_M）：
+            //   true  -> reasoning 2343 字 + content 0 字，finish=length
+            //   false -> reasoning 0 字 + content 137 字，只花 99 token
+            // 所以默认关。用户可在设置里打开。
+            put("chat_template_kwargs", JSONObject().put("enable_thinking", enableThinking))
             put(
                 "messages",
                 JSONArray().apply {

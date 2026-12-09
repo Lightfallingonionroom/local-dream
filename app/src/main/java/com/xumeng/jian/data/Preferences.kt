@@ -31,6 +31,10 @@ class GenerationPreferences(private val context: Context) {
     private fun getAspectRatioKey(modelId: String) = stringPreferencesKey("${modelId}_aspect_ratio")
 
     private val BASE_URL_KEY = stringPreferencesKey("base_url")
+
+    // LLM 思考链开关。默认关掉：实测开启时模型会先写 2000+ token 的
+    // 草稿再写正文，8K 上下文一半被草稿吃掉，且默认预算下正文常常是空。
+    private val LLM_THINKING_KEY = booleanPreferencesKey("llm_enable_thinking")
     private val SELECTED_SOURCE_KEY = stringPreferencesKey("selected_source")
     private val SHARE_USE_BASE64_KEY = booleanPreferencesKey("share_use_base64")
     private val SHARE_CLEAR_CLIPBOARD_KEY =
@@ -94,6 +98,21 @@ class GenerationPreferences(private val context: Context) {
     suspend fun setShareClearClipboardOnImport(value: Boolean) {
         context.dataStore.edit { it[SHARE_CLEAR_CLIPBOARD_KEY] = value }
     }
+
+    fun observeLlmThinking(): Flow<Boolean> = context.dataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { it[LLM_THINKING_KEY] ?: false }
+
+    suspend fun saveLlmThinking(enabled: Boolean) {
+        context.dataStore.edit { it[LLM_THINKING_KEY] = enabled }
+    }
+
+    /** 同步读取，供 HTTP 层在无协程上下文时使用 */
+    suspend fun getLlmThinking(): Boolean = context.dataStore.data
+        .map { it[LLM_THINKING_KEY] ?: false }
+        .first()
 
     suspend fun saveBaseUrl(url: String) {
         context.dataStore.edit { preferences ->

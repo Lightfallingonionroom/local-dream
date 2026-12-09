@@ -533,4 +533,6 @@
     <string name="keepalive_text">本地模型服务保持就绪</string>
     <string name="keepalive_toggle">保活本地推理</string>
     <string name="keepalive_permission_needed">开启悬浮窗与电池白名单可提升存活率</string>
+    <string name="llm_thinking_toggle">LLM 思考推理</string>
+    <string name="llm_thinking_hint">开启后模型先写一段推理草稿再出正文，更慢、更耗上下文；关闭则直接写正文（推荐）。</string>
 </resources>

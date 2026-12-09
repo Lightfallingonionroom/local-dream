@@ -76,6 +76,11 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var menuOpen by mutableStateOf(false)
 
+    // 进入页面时读一次设置（思考链开关），之后只在重新进页时刷新
+    LaunchedEffect(Unit) {
+        state.loadSettings(context)
+    }
+
     // 消息或流式内容变化时自动滚到底部
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.content?.length) {
         if (state.messages.isNotEmpty()) {
