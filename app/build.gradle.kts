@@ -49,7 +49,13 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file(project.findProperty("RELEASE_STORE_FILE") as String? ?: "xumeng.jks")
+            // 仓库里的 xumeng.jks 是放在根目录的，而 Gradle 的 file() 是相对
+            // 当前模块（app/）解析。曾经 CI 报 Keystore file
+            // '/home/runner/work/.../app/xumeng.jks' not found 就是这个原因。
+            // 先找根目录，万一将来挪到 app/ 也能用。
+            val storeName =
+                project.findProperty("RELEASE_STORE_FILE") as String? ?: "xumeng.jks"
+            storeFile = rootProject.file(storeName).let { if (it.exists()) it else file(storeName) }
             storePassword = project.findProperty("RELEASE_STORE_PASSWORD") as String?
             keyAlias = project.findProperty("RELEASE_KEY_ALIAS") as String?
             keyPassword = project.findProperty("RELEASE_KEY_PASSWORD") as String?
