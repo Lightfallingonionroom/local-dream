@@ -39,16 +39,20 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
           # 逐个装：某个包不存在时报错更清楚，不会一错全停
-          for pkg in "platform-tools" "platforms;android-37" "build-tools;37.0.0"; do
+          # platforms;android-37 属于 preview 通道，必须显式 --channel=3 才能装
+          for pkg in "platform-tools" "build-tools;37.0.0"; do
             echo "installing $pkg"
             "$SDKM" --sdk_root="$ANDROID_HOME" --install "$pkg" || echo "WARN failed: $pkg"
           done
+          echo "installing platforms;android-37 (preview channel)"
+          "$SDKM" --sdk_root="$ANDROID_HOME" --channel=3 --install "platforms;android-37" ||             "$SDKM" --sdk_root="$ANDROID_HOME" --channel=3 --install "platforms;android-37" ||             echo "WARN failed: platforms;android-37"
           for pkg in "cmake;3.22.1" "ndk;28.0.13004108"; do
             echo "installing $pkg"
             "$SDKM" --sdk_root="$ANDROID_HOME" --install "$pkg" || echo "WARN failed: $pkg"
           done
           echo "=== installed platforms ==="
           ls "$ANDROID_HOME/platforms" || true
+          test -d "$ANDROID_HOME/platforms/android-37" || { echo "FATAL: platforms/android-37 缺失"; exit 1; }
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
@@ -75,6 +79,14 @@ jobs:
           print('patched presets ->', ndk)
           PY
 
+      - name: Add Rust android target
+        run: |
+          set -euo pipefail
+          # tokenizers-cpp 内嵌 Rust，必须交叉编译到 aarch64-linux-android
+          rustc --version
+          rustup target add aarch64-linux-android
+          rustup target list --installed
+
       - name: Fetch QNN SDK subset
         env:
           QNN_URL: https://github.com/Lightfallingonionroom/local-dream/releases/download/qnn-sdk-2.53.0.261127/qnn-sdk-subset.tar.gz
@@ -96,7 +108,13 @@ jobs:
       - name: Build native backend
         working-directory: app/src/main/cpp
         run: |
+          set -euo pipefail
           echo "QNN_SDK_ROOT=$QNN_SDK_ROOT"
+          # 前置断言：错误要早报，不能等 800 个编译单元之后
+          test -d "$QNN_SDK_ROOT/examples/QNN/SampleApp/SampleApp" || { echo "FATAL: QNN SampleApp 缺失"; exit 1; }
+          test -f "$QNN_SDK_ROOT/lib/aarch64-android/libQnnHtp.so" || { echo "FATAL: libQnnHtp.so 缺失"; exit 1; }
+          rustup target list --installed | grep -q aarch64-linux-android || { echo "FATAL: rust target aarch64-linux-android 未安装"; exit 1; }
+          cargo --version; rustc --version
           chmod +x build.sh
           ./build.sh
 
