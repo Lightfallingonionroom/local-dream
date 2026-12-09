@@ -38,6 +38,28 @@ object CharacterTools {
         val commands: List<String>,
     )
 
+    /**
+     * 从 char 命令里把 vibe 数组抽出来。
+     *
+     * vibe 不进角色卡（它描述的是这一轮的场景，不是某个人），
+     * 但它是生图 prompt 的一部分，所以单独取一次。
+     * 解析失败就当没有，不能让一个坏字段拖死出图。
+     */
+    fun extractVibe(commands: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        commands.forEach { cmd ->
+            try {
+                val arr = JSONObject(cmd).optJSONArray("vibe") ?: return@forEach
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }?.let { out.add(it) }
+                }
+            } catch (_: Exception) {
+                // 不是合法 JSON 就算了
+            }
+        }
+        return out
+    }
+
     fun split(raw: String): SplitResult {
         val commands = mutableListOf<String>()
         TAG_REGEX.findAll(raw).forEach { m ->
@@ -175,12 +197,13 @@ object CharacterTools {
 |
 |appearance 和 outfit 必须用英文 danbooru 标签，不要写中文描述。
 |
-|标签写法硬约束（生图模型的容量很小，超过就画不出来）：
-|1. appearance 最多 12 个标签，outfit 最多 8 个标签。
-|2. 每个标签只能是 1-3 个英文单词，用下划线连接，例如 long_hair、blue_eyes、white_sweater。
-|3. 一个标签里不要写句子、不要写从句、不要写 "she has"、"with a" 这类连接词。
-|4. 不要重复同义标签：已经在 appearance 里写过 long_hair，outfit 里只写服装。
+|标签写法硬约束（生图模型只认 75 个词，超过就画不出来）：
+|1. appearance 最多 12 个标签，outfit 最多 8 个标签，加起来不超过 20 个。
+|2. 每个标签只能是 1-2 个英文单词，用下划线连接，例如 long_hair、blue_eyes。
+|3. 一个标签里不要写句子，不要写从句，不要写 she_has、with_a_ 这类连接词。
+|4. 不要重复同义标签：appearance 里写了 long_hair，outfit 里只写服装。
 |5. 标签之间不要加逗号，它们已经在数组里了。
+|6. 宁可少写，不要多写。没写到的细节下一次可以补，写多了会整段被丢掉。
 |
 |换场时的画面标签（可选，vibe 字段）：
 |当场景、时间、天气、光线有明显变化时，额外用 vibe 字段给 8 个以内的英文标签。

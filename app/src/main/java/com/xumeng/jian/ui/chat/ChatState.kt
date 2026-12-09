@@ -2,13 +2,11 @@ package com.xumeng.jian.ui.chat
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.xumeng.jian.data.CharacterCard
 import com.xumeng.jian.data.CharacterStore
 import com.xumeng.jian.data.GenerationPreferences
 import com.xumeng.jian.data.CharacterTools
@@ -147,6 +145,8 @@ class ChatState(
             val wire = buildWireMessages()
             val builder = StringBuilder()
             val think = StringBuilder()
+            // 这一轮模型给出的 char 命令，出图时要从中取 vibe
+            var turnCommands: List<String> = emptyList()
 
             // llama-server 加载一个 4B GGUF 要几十秒。用户点完模型立刻就进到这里，
             // 所以必须先等它活过来，不能直接把「服务未启动」摔在脸上。
@@ -196,6 +196,7 @@ class ChatState(
                 val raw = builder.toString()
                 if (raw.isNotBlank()) {
                     val split = CharacterTools.split(raw)
+                    turnCommands = split.commands
                     updatePlaceholder(placeholder.id, split.cleanText, streaming = false)
                     val ctx = appContext
                     if (ctx != null && split.commands.isNotEmpty()) {
@@ -220,11 +221,18 @@ class ChatState(
             }
 
             // 正文已经落定，接着画这一轮的图。
-            // 放在 finally 之外：文本出错时不该再画一张意义不明的图。
+            //
+            // 三个前置条件，缺一不画：
+            // 1. 有 appContext：没有就存不了图
+            // 2. 正文非空且不是失败占位符：模型没回来时画一张空图没有意义
+            // 3. 没有 errorText：出错时画的图会误导用户
             val ctx = appContext
             val finalText = messages.firstOrNull { it.id == placeholder.id }?.content
-            if (ctx != null && !finalText.isNullOrBlank()) {
-                drawForTurn(ctx, placeholder.id, finalText)
+            val placeholderTexts = setOf("（模型未就绪）", "（生成失败）", "（模型没有返回内容）")
+            if (ctx != null && !finalText.isNullOrBlank() &&
+                finalText !in placeholderTexts && errorText == null
+            ) {
+                drawForTurn(ctx, placeholder.id, finalText, turnCommands)
             }
         }
     }
@@ -240,7 +248,12 @@ class ChatState(
      * 失败只写 imageError，不影响文字部分 —— 一个画不出来的图
      * 不能把一整段剧情废掉。
      */
-    private suspend fun drawForTurn(context: Context, messageId: Long, text: String) {
+    private suspend fun drawForTurn(
+        context: Context,
+        messageId: Long,
+        text: String,
+        commands: List<String> = emptyList(),
+    ) {
         updateImageState(messageId, progress = 0f, error = null)
 
         try {
@@ -248,7 +261,9 @@ class ChatState(
             val mentioned = withContext(Dispatchers.IO) {
                 CharacterStore.mentionedIn(context, text)
             }
-            val prompt = ImagePrompt.build(mentioned)
+            // vibe 是这一轮的场景标签（光线、天气、地点），它不属于任何角色卡。
+            val vibe = CharacterTools.extractVibe(commands)
+            val prompt = ImagePrompt.build(mentioned, vibe)
             if (prompt.isBlank()) {
                 // 没有角色卡可用，这一轮就是纯文字。不是错误，静默跳过。
                 updateImageState(messageId, progress = null, error = null)
