@@ -75,9 +75,28 @@ jobs:
           print('patched presets ->', ndk)
           PY
 
+      - name: Fetch QNN SDK subset
+        env:
+          QNN_URL: https://github.com/Lightfallingonionroom/local-dream/releases/download/qnn-sdk-2.53.0.261127/qnn-sdk-subset.tar.gz
+          QNN_SHA256: 87e5bfc9fbdd02e5da80071f781281ba2e76e22fb456a00d4216a737dee8a64b
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/qnn.tar.gz "$QNN_URL"
+          echo "$QNN_SHA256  /tmp/qnn.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/qnn"
+          tar xzf /tmp/qnn.tar.gz -C "$RUNNER_TEMP/qnn"
+          QNN_ROOT="$RUNNER_TEMP/qnn/qairt/2.53.0.261127"
+          test -d "$QNN_ROOT/examples/QNN/SampleApp/SampleApp"
+          test -f "$QNN_ROOT/lib/aarch64-android/libQnnHtp.so"
+          echo "QNN_SDK_ROOT=$QNN_ROOT" >> "$GITHUB_ENV"
+          echo "=== QNN 内容 ==="
+          du -sh "$QNN_ROOT"
+          ls "$QNN_ROOT"
+
       - name: Build native backend
         working-directory: app/src/main/cpp
         run: |
+          echo "QNN_SDK_ROOT=$QNN_SDK_ROOT"
           chmod +x build.sh
           ./build.sh
 
