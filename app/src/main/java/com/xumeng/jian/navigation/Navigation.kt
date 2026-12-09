@@ -23,4 +23,9 @@ sealed class Screen(val route: String) {
     object History : Screen("history")
 
     object RemoteLink : Screen("remote_link")
+
+    /** 聊天页：带上当前 LLM 模型 id，用于显示标题 */
+    object Chat : Screen("chat/{modelId}") {
+        fun createRoute(modelId: String) = "chat/$modelId"
+    }
 }

@@ -206,5 +206,17 @@ private fun AppContent() {
         composable(Screen.RemoteLink.route) {
             RemoteScreen(navController)
         }
+        composable(
+            route = Screen.Chat.route,
+            arguments = listOf(
+                navArgument("modelId") { type = NavType.StringType },
+            ),
+        ) { backStackEntry ->
+            val modelId = backStackEntry.arguments?.getString("modelId") ?: ""
+            com.xumeng.jian.ui.chat.ChatScreen(
+                modelName = modelId,
+                navController = navController,
+            )
+        }
     }
 }

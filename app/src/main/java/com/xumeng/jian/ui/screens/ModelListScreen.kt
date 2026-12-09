@@ -84,6 +84,7 @@ import com.xumeng.jian.R
 import com.xumeng.jian.data.*
 import com.xumeng.jian.data.DarkModePreference
 import com.xumeng.jian.navigation.Screen
+import com.xumeng.jian.service.LlmRuntime
 import com.xumeng.jian.service.ModelDownloadService
 import com.xumeng.jian.ui.components.BlockingProgressOverlay
 import com.xumeng.jian.ui.components.SmoothCircularWavyProgressIndicator
@@ -1134,6 +1135,10 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                 } else {
                                     if (!model.isDownloaded) {
                                         showDownloadConfirm = model
+                                    } else if (model.isLlm) {
+                                        // LLM 不走生图页，直接进聊天。
+                                        LlmRuntime.shouldAutoStart = true
+                                        navController.navigate(Screen.Chat.createRoute(model.name))
                                     } else {
                                         navController.navigate(Screen.ModelRun.createRoute(model.id))
                                     }

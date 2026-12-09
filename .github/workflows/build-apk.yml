@@ -122,17 +122,28 @@ jobs:
           du -sh "$QNN_ROOT"
           ls "$QNN_ROOT"
 
+      - name: Patch tokenizers-cpp rust lints
+        run: |
+          set -euo pipefail
+          # tokenizers-cpp 的 CMakeLists 把 RUSTFLAGS 写死为
+          # RUSTFLAGS="${TOKENIZERS_CPP_RUST_FLAGS}"（默认为空串），
+          # 外部环境变量会被这个 -E env 覆盖掉，所以只能改源码。
+          #
+          # 改动：给 TOKENIZERS_CPP_RUST_FLAGS 一个默认值，放行
+          # dangerous_implicit_autorefs —— (*handle).field.len() 这种写法
+          # 在新版 rustc 里从 warning 升为 deny，而这是上游代码风格问题，
+          # 不影响正确性（指针在调用期间保证有效）。
+          F=app/src/main/cpp/3rdparty/tokenizers-cpp/CMakeLists.txt
+          test -f "$F" || { echo "FATAL: tokenizers-cpp 未拉取"; exit 1; }
+          sed -i 's|^set(TOKENIZERS_CPP_RUST_FLAGS "")$|set(TOKENIZERS_CPP_RUST_FLAGS "-A dangerous_implicit_autorefs")|' "$F"
+          grep -q 'dangerous_implicit_autorefs' "$F" || { echo "FATAL: rust lint patch 失败"; exit 1; }
+          grep -n 'TOKENIZERS_CPP_RUST_FLAGS' "$F" | head -3
+
       - name: Build native backend
         working-directory: app/src/main/cpp
-        env:
-          # tokenizers-cpp 的 Rust 代码用 (*handle).field.len() 这种写法，
-          # 新版 rustc 把 dangerous_implicit_autorefs 从 warning 升为 deny。
-          # 上游源码不改，只在 lint 层放行。
-          RUSTFLAGS: "-A dangerous_implicit_autorefs"
         run: |
           set -euo pipefail
           echo "QNN_SDK_ROOT=$QNN_SDK_ROOT"
-          echo "RUSTFLAGS=$RUSTFLAGS"
           # 前置断言：错误要早报，不能等 800 个编译单元之后
           test -d "$QNN_SDK_ROOT/examples/QNN/SampleApp/SampleApp" || { echo "FATAL: QNN SampleApp 缺失"; exit 1; }
           test -f "$QNN_SDK_ROOT/lib/aarch64-android/libQnnHtp.so" || { echo "FATAL: libQnnHtp.so 缺失"; exit 1; }
