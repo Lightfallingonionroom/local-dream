@@ -388,20 +388,31 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     }
 
     val listedModels = if (remoteActive) remoteRepository.models else modelRepository.models
+    // LLM 模型不经过远程 catalogue，需要外部触发重扫：
+    // 用户往 Download/LocalDream/models 拷完文件回到前台时自增，
+    // 或者手动下拉刷新。
+    var llmScanTick by remember { mutableIntStateOf(0) }
+
     val cpuModels = remember(listedModels, pinnedIds) {
-        PinnedModels.sort(listedModels.filter { it.runOnCpu && !it.isDit }, pinnedIds)
+        PinnedModels.sort(listedModels.filter { it.isImageModel && it.runOnCpu && !it.isDit }, pinnedIds)
     }
     val npuModels = remember(listedModels, pinnedIds) {
-        PinnedModels.sort(listedModels.filter { !it.runOnCpu && !it.isDit }, pinnedIds)
+        PinnedModels.sort(listedModels.filter { it.isImageModel && !it.runOnCpu && !it.isDit }, pinnedIds)
     }
     val ditModels = remember(listedModels, pinnedIds) {
-        PinnedModels.sort(listedModels.filter { it.isDit }, pinnedIds)
+        PinnedModels.sort(listedModels.filter { it.isImageModel && it.isDit }, pinnedIds)
+    }
+    // 第 4 个分类：文本模型（GGUF）。直接从模型根目录扫描，
+    // 不经过远程 catalogue —— LLM 不由应用下载，也不内置。
+    val llmModels = remember(listedModels, pinnedIds, llmScanTick) {
+        PinnedModels.sort(LlmScanner.scan(context).filter { it.isLlm }, pinnedIds)
     }
 
     val tabTitles = listOf(
         stringResource(R.string.cpu_models),
         stringResource(R.string.npu_models),
         stringResource(R.string.dit_models),
+        stringResource(R.string.llm_models),
     )
 
     val lastViewedPage = remember {
@@ -1043,7 +1054,8 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 val models = when (page) {
                     0 -> cpuModels
                     1 -> npuModels
-                    else -> ditModels
+                    2 -> ditModels
+                    else -> llmModels
                 }
 
                 LazyColumn(
@@ -1164,7 +1176,8 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                         text = when (page) {
                                             0 -> stringResource(R.string.no_cpu_models)
                                             1 -> stringResource(R.string.no_npu_models)
-                                            else -> stringResource(R.string.no_dit_models)
+                                            2 -> stringResource(R.string.no_dit_models)
+                                            else -> stringResource(R.string.no_llm_models)
                                         },
                                         style = MaterialTheme.typography.bodyLarge,
                                         textAlign = TextAlign.Center,

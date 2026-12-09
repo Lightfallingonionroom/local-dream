@@ -108,6 +108,8 @@
     <string name="no_cpu_models">No Models</string>
     <string name="no_npu_models">No Models</string>
     <string name="no_dit_models">No Models</string>
+    <string name="llm_models">LLM Models</string>
+    <string name="no_llm_models">No LLM models found. Put .gguf files under Download/LocalDream/models.</string>
     <string name="img2img_hint">Use img2img feature. Turn off if you don\'t need or encounter any problems. Turning it off also disables SDXL aspect ratio and UltraFix.</string>
     <string name="show_process">Show Generation Process</string>
     <string name="show_process_hint">Only works for NPU models. Show intermediate generation steps. This will slow down generation speed. Enable only when curious about the process.</string>
@@ -536,4 +538,10 @@
     <string name="model_storage_name_clash">The Download folder does not tell upper and lower case apart, so these would overwrite another model or embedding: %1$s. Rename or delete them first.</string>
     <string name="model_storage_conflict">%1$s already contains %2$s. Delete one of the copies, then try again.</string>
     <string name="model_storage_moving_blocked">Models are being moved. Try again once the move has finished.</string>
+    <string name="keepalive_channel_name">Background service</string>
+    <string name="keepalive_channel_desc">Keeps local inference backends running</string>
+    <string name="keepalive_title">叙梦の笺 is running</string>
+    <string name="keepalive_text">Local model service stays ready</string>
+    <string name="keepalive_toggle">Keep local backends alive</string>
+    <string name="keepalive_permission_needed">Overlay and battery whitelist permissions raise survival odds</string>
 </resources>

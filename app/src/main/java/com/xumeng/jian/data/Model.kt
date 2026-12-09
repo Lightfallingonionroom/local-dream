@@ -133,8 +133,22 @@ data class Model(
     // their parts are pulled straight from the repositories that publish them
     // instead of being rehosted.
     val packageFiles: List<String> = emptyList(),
+    // ---- LLM（GGUF）字段 ----
+    // 为 true 时本模型属于第 4 个分类，不参与生图后端选择。
+    val isLlm: Boolean = false,
+    // GGUF 文件绝对路径。生图模型用目录，LLM 需要具体文件。
+    val llmFile: String = "",
+    // GGUF 头部解析出的架构（qwen3 / llama / gemma3 …），仅用于展示。
+    val llmArchitecture: String = "",
+    // 模型自带的最大上下文长度，启动 llama-server 时作为 -c 上限参考。
+    val llmContextLength: Int = 0,
+    // 层数，用于判断是否值得开全层 offload。
+    val llmLayerCount: Int = 0,
 ) {
     val isDit: Boolean get() = ditKind.isNotEmpty()
+
+    // 是否属于生图模型。列表页的 CPU/NPU/DiT 三个 tab 都只应看到它。
+    val isImageModel: Boolean get() = !isLlm
 
     // Per-field priority: code defaults > config.json > global defaults.
     val defaults: GenerationDefaults
@@ -155,6 +169,7 @@ data class Model(
     // Backend --type value; each type implies the full model file layout.
     val backendType: String
         get() = when {
+            isLlm -> "llm"
             isDit -> ditKind
             isAnima -> "anima"
             isSdxl -> if (runOnCpu) "sdxlmnn" else "sdxl"

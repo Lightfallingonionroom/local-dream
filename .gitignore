@@ -20,3 +20,6 @@ app/src/main/assets/licenses/qnn-*
 
 app/src/main/cpp/build/
 app/src/main/assets/ditlibs
+
+# llama.cpp 运行时通过 Release asset 下发（64.7 MB 压缩），不入库
+app/src/main/assets/llama/

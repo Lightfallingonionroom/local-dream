@@ -105,6 +105,8 @@
     <string name="no_cpu_models">暂无模型</string>
     <string name="no_npu_models">暂无模型</string>
     <string name="no_dit_models">暂无模型</string>
+    <string name="llm_models">LLM 模型</string>
+    <string name="no_llm_models">未找到 LLM 模型。请将 .gguf 文件放入 Download/LocalDream/models。</string>
     <string name="img2img_hint">开启img2img功能，如果你不需要或遇到问题请关闭。关闭后SDXL宽高比和UltraFix将无法使用</string>
     <string name="show_process">显示生成过程</string>
     <string name="show_process_hint">仅对NPU模型生效。开启后将显示扩散模型的中间生成步骤。这会降低生成速度，仅在好奇图像生成过程时开启，正常情况下请关闭。</string>
@@ -525,4 +527,10 @@
     <string name="model_storage_name_clash">Download 文件夹不区分大小写，以下名称会覆盖其他模型或嵌入：%1$s。请先重命名或删除它们。</string>
     <string name="model_storage_conflict">%1$s 中已存在 %2$s。请删除其中一份后重试。</string>
     <string name="model_storage_moving_blocked">正在移动模型，请在移动完成后重试。</string>
+    <string name="keepalive_channel_name">后台常驻</string>
+    <string name="keepalive_channel_desc">保持本地推理后端运行</string>
+    <string name="keepalive_title">叙梦の笺 正在运行</string>
+    <string name="keepalive_text">本地模型服务保持就绪</string>
+    <string name="keepalive_toggle">保活本地推理</string>
+    <string name="keepalive_permission_needed">开启悬浮窗与电池白名单可提升存活率</string>
 </resources>

@@ -140,6 +140,23 @@ jobs:
           echo '=== jniLibs ==='; ls -lh app/src/main/jniLibs/arm64-v8a/ || true
           echo '=== qnnlibs ==='; ls -lh app/src/main/assets/qnnlibs/ | head -20 || true
 
+      - name: Fetch llama.cpp runtime
+        env:
+          LLAMA_URL: https://github.com/Lightfallingonionroom/local-dream/releases/download/qnn-sdk-2.53.0.261127/llama-runtime-b13098-android-arm64.tar.gz
+          LLAMA_SHA256: c340551826a0fd54d67430f3c0b5588c9bb256fdda47499258ccab77ab486ec4
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/llama-rt.tar.gz "$LLAMA_URL"
+          echo "$LLAMA_SHA256  /tmp/llama-rt.tar.gz" | sha256sum -c -
+          mkdir -p app/src/main/assets
+          tar xzf /tmp/llama-rt.tar.gz -C app/src/main/assets
+          chmod +x app/src/main/assets/llama/bin/llama-server
+          test -x app/src/main/assets/llama/bin/llama-server
+          test -f app/src/main/assets/llama/lib/libllama-server-impl.so
+          echo "=== llama runtime ==="
+          du -sh app/src/main/assets/llama
+          ls app/src/main/assets/llama/lib | head -20
+
       - name: Build APK release
         run: |
           chmod +x gradlew
