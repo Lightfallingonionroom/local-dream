@@ -1,15 +1,20 @@
 package com.xumeng.jian.ui.chat
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xumeng.jian.data.CharacterCard
 import com.xumeng.jian.data.CharacterStore
 import com.xumeng.jian.data.GenerationPreferences
 import com.xumeng.jian.data.CharacterTools
 import com.xumeng.jian.data.ChatMessage
 import com.xumeng.jian.data.ChatRole
+import com.xumeng.jian.data.ImagePrompt
 import com.xumeng.jian.data.LlmClient
 import com.xumeng.jian.service.LlmRuntime
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +24,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Base64
+import org.json.JSONObject
 
 /**
  * 聊天页状态。
@@ -32,6 +42,7 @@ import kotlinx.coroutines.withContext
  * - 持有消息列表
  * - 调 LlmClient 流式拿 token 并增量更新最后一条
  * - 把 reasoning_content 单独收集，不混进正文
+ * - 正文写完后按角色卡拼生图 prompt，出图后挂回同一条消息
  */
 class ChatState(
     private val scope: CoroutineScope,
@@ -45,6 +56,19 @@ class ChatState(
 
         /** 上下文窗口考虑：只保留最近这么多轮，避免把 8K 撑爆 */
         private const val MAX_TURNS_KEPT = 24
+
+        /** 生图后端的默认端口，与 BackgroundGenerationService 保持一致 */
+        private const val BACKEND_HOST = "127.0.0.1:8081"
+
+        /**
+         * 出图用的默认参数。
+         *
+         * 口径和 ModelRunScreen 的「均衡」档对齐：28 步、CFG 7。
+         * 不给用户暴露这些旋钮是有意的 —— 这个页面是「写作」，不是调参台。
+         */
+        private const val IMAGE_STEPS = 28
+        private const val IMAGE_CFG = 7f
+        private const val IMAGE_SIZE = 1024
     }
 
     val messages = mutableStateListOf<ChatMessage>()
@@ -58,7 +82,6 @@ class ChatState(
         private set
 
     var errorText by mutableStateOf<String?>(null)
-        private set
 
     /** 最近一次角色工具的执行结果，界面上闪一下提示 */
     var lastToolHint by mutableStateOf<String?>(null)
@@ -195,7 +218,177 @@ class ChatState(
                     }
                 }
             }
+
+            // 正文已经落定，接着画这一轮的图。
+            // 放在 finally 之外：文本出错时不该再画一张意义不明的图。
+            val ctx = appContext
+            val finalText = messages.firstOrNull { it.id == placeholder.id }?.content
+            if (ctx != null && !finalText.isNullOrBlank()) {
+                drawForTurn(ctx, placeholder.id, finalText)
+            }
         }
+    }
+
+    /**
+     * 为这一轮出图。
+     *
+     * 为什么用 /generate 而不是 BackgroundGenerationService：
+     * 那个 Service 是为「用户主动点生成、可以切后台慢慢跑」设计的，
+     * 会发常驻通知、走 startForegroundService。聊天页里一轮一张图、
+     * 秒级到几十秒，直接打 HTTP 更轻，也不会莫名其妙弹出通知。
+     *
+     * 失败只写 imageError，不影响文字部分 —— 一个画不出来的图
+     * 不能把一整段剧情废掉。
+     */
+    private suspend fun drawForTurn(context: Context, messageId: Long, text: String) {
+        updateImageState(messageId, progress = 0f, error = null)
+
+        try {
+            // 1. 这一轮提到谁，就把谁的卡拼进去。
+            val mentioned = withContext(Dispatchers.IO) {
+                CharacterStore.mentionedIn(context, text)
+            }
+            val prompt = ImagePrompt.build(mentioned)
+            if (prompt.isBlank()) {
+                // 没有角色卡可用，这一轮就是纯文字。不是错误，静默跳过。
+                updateImageState(messageId, progress = null, error = null)
+                return
+            }
+
+            // 2. 用真实 tokenizer 把 prompt 收到 77 位以内。
+            //    放在 IO 线程，因为这是阻塞式 HTTP。
+            val fitted = withContext(Dispatchers.IO) {
+                ImagePrompt.fitToBudget(prompt, BACKEND_HOST)
+            }
+
+            // 3. 出图。返回原始 RGB，自己转 Bitmap 存文件。
+            val bitmap = withContext(Dispatchers.IO) {
+                requestImage(fitted)
+            }
+            if (bitmap == null) {
+                updateImageState(messageId, progress = null, error = "本轮配图没有画出来")
+                return
+            }
+
+            val path = withContext(Dispatchers.IO) {
+                saveImage(context, bitmap, messageId)
+            }
+            updateImageState(messageId, progress = null, error = null, imagePath = path)
+        } catch (e: Exception) {
+            Log.w("ChatState", "draw failed: ${e.message}")
+            updateImageState(messageId, progress = null, error = e.message ?: "出图失败")
+        }
+    }
+
+    /**
+     * 调 /generate，读 SSE 直到 complete，返回位图。
+     *
+     * 后端在 complete 事件里给原始 RGB（base64），尺寸是 effective_width ×
+     * effective_height。这里不复用 BackgroundGenerationService 的解析代码：
+     * 那段带着预览帧、UltraFix、进度条这些这里用不上的东西。
+     */
+    private fun requestImage(prompt: String): Bitmap? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val body = JSONObject().apply {
+                put("prompt", prompt)
+                put("negative_prompt", "")
+                put("steps", IMAGE_STEPS)
+                put("cfg", IMAGE_CFG)
+                put("width", IMAGE_SIZE)
+                put("height", IMAGE_SIZE)
+                put("scheduler", "dpm")
+                // 不要逐步预览：聊天页一帧一帧刷新没意义，还拖慢出图。
+                put("show_diffusion_process", false)
+                put("aspect_ratio", "1:1")
+            }.toString()
+
+            conn = (URL("http://$BACKEND_HOST/generate").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                // 出图是长任务，读超时给足 5 分钟。
+                connectTimeout = 10_000
+                readTimeout = 300_000
+                setRequestProperty("Content-Type", "application/json")
+            }
+            conn.outputStream.use { it.write(body.toByteArray()) }
+
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                Log.w("ChatState", "generate http ${conn.responseCode}")
+                return null
+            }
+
+            conn.inputStream.bufferedReader().use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (!line.startsWith("data: ")) continue
+                    val data = line.substring(6).trim()
+                    if (data == "[DONE]") break
+
+                    val msg = JSONObject(data)
+                    if (msg.optString("type") != "complete") continue
+
+                    val b64 = msg.optString("image")
+                    if (b64.isEmpty()) return null
+                    val bytes = Base64.getDecoder().decode(b64)
+                    val w = msg.optInt("width", IMAGE_SIZE)
+                    val h = msg.optInt("height", IMAGE_SIZE)
+                    return rgbToBitmap(bytes, w, h)
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.w("ChatState", "generate failed: ${e.message}")
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** 后端给的是 3 字节一像素的裸 RGB，转成 ARGB_8888 位图 */
+    private fun rgbToBitmap(rgb: ByteArray, width: Int, height: Int): Bitmap? {
+        val need = width * height * 3
+        if (rgb.size < need) {
+            Log.w("ChatState", "rgb too short: ${rgb.size} < $need")
+            return null
+        }
+        val pixels = IntArray(width * height)
+        var i = 0
+        var p = 0
+        while (p < pixels.size) {
+            val r = rgb[i].toInt() and 0xFF
+            val g = rgb[i + 1].toInt() and 0xFF
+            val b = rgb[i + 2].toInt() and 0xFF
+            pixels[p] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            i += 3
+            p++
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** 存到 filesDir/chat_images/，文件名带消息 id，重绘同一条会覆盖 */
+    private fun saveImage(context: Context, bitmap: Bitmap, messageId: Long): String {
+        val dir = File(context.filesDir, "chat_images").apply { mkdirs() }
+        val file = File(dir, "msg_$messageId.png")
+        file.outputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        return file.absolutePath
+    }
+
+    private fun updateImageState(
+        id: Long,
+        progress: Float?,
+        error: String?,
+        imagePath: String? = null,
+    ) {
+        val index = messages.indexOfFirst { it.id == id }
+        if (index < 0) return
+        messages[index] = messages[index].copy(
+            imageProgress = progress,
+            imageError = error,
+            imagePath = imagePath ?: messages[index].imagePath,
+        )
     }
 
     /**

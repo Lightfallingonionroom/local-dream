@@ -202,5 +202,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: xumeng-jian-apk
-          path: app/build/outputs/apk/release/*.apk
+          # 产物不在 apk/release/ 下：release 构建有两个 flavor（basic 和
+          # filter），Gradle 把它们分到 apk/basic/release/ 与
+          # apk/filter/release/。之前只写 apk/release/*.apk 导致
+          # “No files were found”，构建成功但 artifact 为空。
+          path: app/build/outputs/apk/**/*.apk
           retention-days: 30

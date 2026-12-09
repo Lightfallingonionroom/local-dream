@@ -174,5 +174,16 @@ object CharacterTools {
 |没有新人物、没有变化时，不要输出 char 标签。
 |
 |appearance 和 outfit 必须用英文 danbooru 标签，不要写中文描述。
+|
+|标签写法硬约束（生图模型的容量很小，超过就画不出来）：
+|1. appearance 最多 12 个标签，outfit 最多 8 个标签。
+|2. 每个标签只能是 1-3 个英文单词，用下划线连接，例如 long_hair、blue_eyes、white_sweater。
+|3. 一个标签里不要写句子、不要写从句、不要写 "she has"、"with a" 这类连接词。
+|4. 不要重复同义标签：已经在 appearance 里写过 long_hair，outfit 里只写服装。
+|5. 标签之间不要加逗号，它们已经在数组里了。
+|
+|换场时的画面标签（可选，vibe 字段）：
+|当场景、时间、天气、光线有明显变化时，额外用 vibe 字段给 8 个以内的英文标签。
+|vibe 用英文 danbooru 标签，不要写句子。没有变化就不写这个字段。
 |""".trimIndent()
 }
