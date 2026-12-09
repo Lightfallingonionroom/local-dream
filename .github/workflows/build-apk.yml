@@ -39,20 +39,37 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
           # 逐个装：某个包不存在时报错更清楚，不会一错全停
-          # platforms;android-37 属于 preview 通道，必须显式 --channel=3 才能装
           for pkg in "platform-tools" "build-tools;37.0.0"; do
             echo "installing $pkg"
             "$SDKM" --sdk_root="$ANDROID_HOME" --install "$pkg" || echo "WARN failed: $pkg"
           done
-          echo "installing platforms;android-37 (preview channel)"
-          "$SDKM" --sdk_root="$ANDROID_HOME" --channel=3 --install "platforms;android-37" ||             "$SDKM" --sdk_root="$ANDROID_HOME" --channel=3 --install "platforms;android-37" ||             echo "WARN failed: platforms;android-37"
+          # Android 17 / API 37 在仓库中的真实包名是 platforms;android-37.2-ext25
+          # 不带小版本后缀的 platforms;android-37 并不存在，所以旧写法总是失败
+          echo "installing platforms;android-37.2-ext25"
+          "$SDKM" --sdk_root="$ANDROID_HOME" --install "platforms;android-37.2-ext25" || {
+            echo "sdkmanager 失败，直接下载 platform zip"
+            mkdir -p /tmp/p37 && cd /tmp/p37
+            curl -fsSL -o p37.zip https://dl.google.com/android/repository/platform-37.2-ext25_r01.zip
+            unzip -q -o p37.zip -d "$ANDROID_HOME/platforms"
+          }
+          echo "=== platform 目录 ==="
+          ls "$ANDROID_HOME/platforms"
+          # AGP 的 compileSdk=37 会解析成 platforms/android-37；若仓库给的是
+          # android-37.2-ext25，则补一个同名目录，内容完全一致
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            SRC=$(ls -d "$ANDROID_HOME"/platforms/android-37* | head -1)
+            cp -r "$SRC" "$ANDROID_HOME/platforms/android-37"
+            echo "created platforms/android-37 from $SRC"
+          fi
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar" || { echo "FATAL: android.jar 缺失"; exit 1; }
           for pkg in "cmake;3.22.1" "ndk;28.0.13004108"; do
             echo "installing $pkg"
             "$SDKM" --sdk_root="$ANDROID_HOME" --install "$pkg" || echo "WARN failed: $pkg"
           done
           echo "=== installed platforms ==="
           ls "$ANDROID_HOME/platforms" || true
-          test -d "$ANDROID_HOME/platforms/android-37" || { echo "FATAL: platforms/android-37 缺失"; exit 1; }
+          ls -la "$ANDROID_HOME/platforms/android-37" | head -8
+          cat "$ANDROID_HOME/platforms/android-37/build.prop" | grep -E 'version.sdk|release' | head -4
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
