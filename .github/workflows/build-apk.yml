@@ -1,0 +1,93 @@
+name: Build APK
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # ubuntu-latest = 4 vCPU / 16 GB RAM / 14 GB SSD
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "cmake;3.22.1" \
+            "ndk;28.0.13004108"
+
+      - name: Verify NDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/ndk"
+
+      - name: Point CMakePresets at installed NDK
+        run: |
+          # CMakePresets.json 把环境写死为 /data/android-ndk-r28（作者本地路径）
+          # CI 里 NDK 在 $ANDROID_HOME/ndk/<version>，必须改。
+          NDK_DIR="$(ls -d "$ANDROID_HOME"/ndk/* | head -1)"
+          echo "NDK_DIR=$NDK_DIR"
+          python3 - "$NDK_DIR" <<'PY'
+          import json, sys
+          ndk = sys.argv[1]
+          p = 'app/src/main/cpp/CMakePresets.json'
+          d = json.load(open(p))
+          for pre in d.get('configurePresets', []):
+              env = pre.get('environment')
+              if env and 'ANDROID_NDK_ROOT' in env:
+                  env['ANDROID_NDK_ROOT'] = ndk
+          json.dump(d, open(p, 'w'), indent=2)
+          print('patched presets')
+          PY
+
+      - name: Build native backend (C++)
+        working-directory: app/src/main/cpp
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Show produced .so files
+        run: |
+          echo '=== jniLibs ==='; ls -lh app/src/main/jniLibs/arm64-v8a/ || true
+          echo '=== qnnlibs ==='; ls -lh app/src/main/assets/qnnlibs/ | head -20 || true
+
+      - name: Build APK (release)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -PRELEASE_STORE_FILE=xumeng.jks \
+            -PRELEASE_STORE_PASSWORD=xumeng2026 \
+            -PRELEASE_KEY_ALIAS=xumeng \
+            -PRELEASE_KEY_PASSWORD=xumeng2026 \
+            --no-daemon --stacktrace
+
+      - name: Locate APKs
+        run: |
+          find app/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xumeng-jian-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30
