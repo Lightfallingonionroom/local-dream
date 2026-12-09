@@ -184,7 +184,10 @@ object LlmRuntime {
                 }
             }.apply { isDaemon = true }.start()
 
-            Log.i(TAG, "llama-server started pid=${proc.pid()}")
+            // Process.pid() 是 Java 9+ API，在 Android 上并不存在（Android 的
+            // Process 子类未实现它，编译期直接 Unresolved reference）。
+            // minSdk 28 也不该去碰它，所以只记录启动成功。
+            Log.i(TAG, "llama-server started")
             true
         } catch (e: Exception) {
             Log.e(TAG, "start failed: ${e.message}")

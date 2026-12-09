@@ -241,9 +241,12 @@ class ChatState(
         val out = mutableListOf<LlmClient.Wire>()
         // system 里拼上角色工具说明：它只占几行，但决定了模型
         // 会不会主动建角色卡。没有这段模型永远不会输出 char 标签。
-        out.add(LlmClient.Wire("system", SYSTEM_PROMPT + "
-
-" + CharacterTools.toolPrompt()))
+        out.add(
+            LlmClient.Wire(
+                role = "system",
+                content = SYSTEM_PROMPT + "\n\n" + CharacterTools.toolPrompt(),
+            ),
+        )
         recent.forEach { m ->
             out.add(
                 LlmClient.Wire(
