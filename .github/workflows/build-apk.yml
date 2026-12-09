@@ -125,19 +125,35 @@ jobs:
       - name: Patch tokenizers-cpp rust lints
         run: |
           set -euo pipefail
-          # tokenizers-cpp 的 CMakeLists 把 RUSTFLAGS 写死为
-          # RUSTFLAGS="${TOKENIZERS_CPP_RUST_FLAGS}"（默认为空串），
-          # 外部环境变量会被这个 -E env 覆盖掉，所以只能改源码。
+          # 改 Rust 源码而不是传 RUSTFLAGS，原因有两个：(1) tokenizers-cpp 的
+          # CMakeLists 用 RUSTFLAGS="${TOKENIZERS_CPP_RUST_FLAGS}" 拼命令，
+          # 外部环境变量会被这个 -E env 覆盖；(2) 即便能传进去，含空格的
+          # flag 也会被转义成 `-A\ dangerous...` 当成单个参数，rustc 报
+          # multiple input filenames。
           #
-          # 改动：给 TOKENIZERS_CPP_RUST_FLAGS 一个默认值，放行
-          # dangerous_implicit_autorefs —— (*handle).field.len() 这种写法
-          # 在新版 rustc 里从 warning 升为 deny，而这是上游代码风格问题，
-          # 不影响正确性（指针在调用期间保证有效）。
-          F=app/src/main/cpp/3rdparty/tokenizers-cpp/CMakeLists.txt
-          test -f "$F" || { echo "FATAL: tokenizers-cpp 未拉取"; exit 1; }
-          sed -i 's|^set(TOKENIZERS_CPP_RUST_FLAGS "")$|set(TOKENIZERS_CPP_RUST_FLAGS "-A dangerous_implicit_autorefs")|' "$F"
-          grep -q 'dangerous_implicit_autorefs' "$F" || { echo "FATAL: rust lint patch 失败"; exit 1; }
-          grep -n 'TOKENIZERS_CPP_RUST_FLAGS' "$F" | head -3
+          # 改动内容：(*handle).field.len() 在新版 rustc 里触发
+          # dangerous_implicit_autorefs（1.100 起 deny）。加一层显式括号
+          # 变成 (&(*handle).field).len()，语义完全一致但不再隐式借用。
+          F=app/src/main/cpp/3rdparty/tokenizers-cpp/rust/src/lib.rs
+          test -f "$F" || { echo "FATAL: tokenizers-cpp rust 源码未拉取"; exit 1; }
+          echo "=== 修改前 ==="
+          grep -n 'decode_str.len()\|id_to_token_result.len()' "$F"
+          # 上游写法 (*handle).field.len() 会触发 rustc 的
+          # dangerous_implicit_autorefs（1.100 起 deny）。
+          # 改成显式加括号，语义完全一致但不再隐式借用：
+          #   (*handle).decode_str.len()  ->  (&(*handle).decode_str).len()
+          #
+          # 之所以不在 CMake 里传 RUSTFLAGS：那个 CMakeLists 用
+          #   RUSTFLAGS="${TOKENIZERS_CPP_RUST_FLAGS}"
+          # 的形式拼命令，含空格的 flag 会被转义成 `-A\ dangerous...`
+          # 单个参数，rustc 直接报 multiple input filenames。改源码最稳。
+          sed -i 's|(\*handle)\.decode_str\.len()|(\&(*handle).decode_str).len()|g' "$F"
+          sed -i 's|(\*handle)\.id_to_token_result\.len()|(\&(*handle).id_to_token_result).len()|g' "$F"
+          echo "=== 修改后 ==="
+          grep -n 'decode_str).len()\|id_to_token_result).len()' "$F"
+          grep -qF '(&(*handle).decode_str).len()' "$F" || { echo "FATAL: patch 1 失败"; exit 1; }
+          grep -qF '(&(*handle).id_to_token_result).len()' "$F" || { echo "FATAL: patch 2 失败"; exit 1; }
+          echo "RUST LINT PATCH OK"
 
       - name: Build native backend
         working-directory: app/src/main/cpp

@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.xumeng.jian.data.CharacterStore
+import com.xumeng.jian.data.CharacterTools
 import com.xumeng.jian.data.ChatMessage
 import com.xumeng.jian.data.ChatRole
 import com.xumeng.jian.data.LlmClient
@@ -54,8 +56,15 @@ class ChatState(
     var errorText by mutableStateOf<String?>(null)
         private set
 
+    /** 最近一次角色工具的执行结果，界面上闪一下提示 */
+    var lastToolHint by mutableStateOf<String?>(null)
+        private set
+
     private var streamJob: Job? = null
     private var nextId = 1L
+
+    /** 持有 app context，供流结束时执行角色工具用。不能持有 Activity。 */
+    private var appContext: Context? = null
 
     fun appendUser(text: String) {
         if (text.isBlank()) return
@@ -84,6 +93,7 @@ class ChatState(
     }
 
     private fun startReply(context: Context) {
+        appContext = context.applicationContext
         if (!LlmRuntime.isServerAlive()) {
             errorText = "本地模型服务未启动。请先在模型列表里选一个 LLM。"
             return
@@ -140,12 +150,29 @@ class ChatState(
                 errorText = e.message
                 updatePlaceholder(placeholder.id, builder.toString(), streaming = false)
             } finally {
+                val raw = builder.toString()
+                if (raw.isNotBlank()) {
+                    val split = CharacterTools.split(raw)
+                    updatePlaceholder(placeholder.id, split.cleanText, streaming = false)
+                    val ctx = appContext
+                    if (ctx != null && split.commands.isNotEmpty()) {
+                        val hints = split.commands.mapNotNull { cmd ->
+                            CharacterTools.execute(ctx, cmd)
+                        }
+                        if (hints.isNotEmpty()) lastToolHint = hints.joinToString(", ")
+                    }
+                }
                 isStreaming = false
                 // 如果模型只吐了思考链没吐正文，把思考链当成正文显示，
                 // 否则用户会看到一个空气泡
                 val current = messages.firstOrNull { it.id == placeholder.id }
-                if (current != null && current.content.isBlank() && think.isNotEmpty()) {
-                    updatePlaceholder(placeholder.id, think.toString(), streaming = false)
+                if (current != null && current.content.isBlank()) {
+                    if (think.isNotEmpty()) {
+                        updatePlaceholder(placeholder.id, think.toString(), streaming = false)
+                        errorText = "模型思考过长，正文预算被耗尽。点重新生成再试一次。"
+                    } else {
+                        updatePlaceholder(placeholder.id, "（模型没有返回内容）", streaming = false)
+                    }
                 }
             }
         }
@@ -167,7 +194,11 @@ class ChatState(
             .takeLast(MAX_TURNS_KEPT)
 
         val out = mutableListOf<LlmClient.Wire>()
-        out.add(LlmClient.Wire("system", SYSTEM_PROMPT))
+        // system 里拼上角色工具说明：它只占几行，但决定了模型
+        // 会不会主动建角色卡。没有这段模型永远不会输出 char 标签。
+        out.add(LlmClient.Wire("system", SYSTEM_PROMPT + "
+
+" + CharacterTools.toolPrompt()))
         recent.forEach { m ->
             out.add(
                 LlmClient.Wire(

@@ -64,7 +64,10 @@ object LlmClient {
         messages: List<Wire>,
         temperature: Double = 0.8,
         topP: Double = 0.95,
-        maxTokens: Int = 1024,
+        // 实测依据：Hauhau-4B 的思考链能到 2000+ token。若 max_tokens
+        // 小于这个量，预算全被 reasoning 吃光，content 直接是空串
+        // （实测 finish_reason=length, content 长度 0, reasoning 2343 字）。
+        maxTokens: Int = 3072,
     ): Flow<Delta> = callbackFlow {
         // 流式请求不能设读超时，否则长思考会被当成断流
         val client = Http.client.newBuilder()
